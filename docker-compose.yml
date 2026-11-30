@@ -4,7 +4,7 @@
 services:
   cowrie:
     # Pinned by digest so a Cowrie update is a reviewed change (Dependabot bumps it).
-    image: ${COWRIE_IMAGE:-cowrie/cowrie:latest@sha256:e7c4b4fe5fbb874e682c6c0c7a1daf1c3183c622d5cc2d281f453c1c4d9f97ac}
+    image: ${COWRIE_IMAGE:-cowrie/cowrie:latest@sha256:115ed9b682dce64a112d6185dcd64c94969599e5b63f13c3e85927a9b2f0292f}
     container_name: honeypot-cowrie
     restart: unless-stopped
     networks:
