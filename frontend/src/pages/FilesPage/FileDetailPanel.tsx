@@ -16,7 +16,7 @@ type FileTab = "sessions" | "sources" | "ips";
 
 function PanelBody({ data, closeRef, onClose }: {
   data: FileDetail;
-  closeRef: RefObject<HTMLButtonElement>;
+  closeRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<FileTab>("sessions");

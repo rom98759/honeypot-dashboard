@@ -49,11 +49,7 @@ export const WorldMap = memo(function WorldMap({
                     fill={fill}
                     stroke={PRIMARY}
                     strokeWidth={0.5}
-                    style={{
-                      default: { outline: "none" },
-                      hover: { outline: "none", fill: PRIMARY, cursor: country && onCountryClick ? "pointer" : "default" },
-                      pressed: { outline: "none" },
-                    }}
+                    className={country && onCountryClick ? "world-map-geo is-clickable" : "world-map-geo"}
                     onMouseMove={(e) =>
                       setTip({ x: e.clientX, y: e.clientY, text: `${name} : ${formatNumber(country?.n ?? 0)} sessions` })
                     }
