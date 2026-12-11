@@ -369,6 +369,9 @@ main#content {
 /* World map */
 .world-map { position: relative; width: 100%; }
 .world-map svg { display: block; width: 100%; height: auto; }
+.world-map-geo { outline: none; }
+.world-map-geo:hover { fill: var(--accent); }
+.world-map-geo.is-clickable:hover { cursor: pointer; }
 
 /* Weekly traffic dot grid */
 .weekly { display: grid; grid-template-columns: 44px repeat(7, 1fr); column-gap: var(--space-1); row-gap: 4px; font-size: var(--text-sm); }
