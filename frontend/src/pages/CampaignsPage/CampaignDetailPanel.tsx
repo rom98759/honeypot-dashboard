@@ -60,7 +60,7 @@ function ShareRows({ rows, total }: { rows: { key: string; label: React.ReactNod
 
 function PanelBody({ data, closeRef, onClose }: {
   data: CampaignDetail;
-  closeRef: RefObject<HTMLButtonElement>;
+  closeRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<CampaignTab>("sample");

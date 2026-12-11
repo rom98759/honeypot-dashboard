@@ -151,7 +151,7 @@ type SessionTab = "replay" | "commands" | "files";
 
 function PanelBody({ detail, closeRef, onClose }: {
   detail: SessionDetail;
-  closeRef: RefObject<HTMLButtonElement>;
+  closeRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
   const { session, commands } = detail;
