@@ -129,7 +129,9 @@ CREATE INDEX IF NOT EXISTS idx_fail2ban_events_ip_timestamp ON fail2ban_events(i
 CREATE INDEX IF NOT EXISTS idx_fail2ban_events_timestamp ON fail2ban_events(timestamp);
 CREATE INDEX IF NOT EXISTS idx_sshd_auth_events_ip ON sshd_auth_events(ip);
 CREATE INDEX IF NOT EXISTS idx_commands_session_id ON commands(session_id);
-CREATE INDEX IF NOT EXISTS idx_commands_input_text ON commands(input_text);
+-- Indexing the full command text cost more disk than the table itself (multi-KB payloads) and
+-- made the commands page slower than one sort per query; VACUUM afterwards to reclaim the space.
+DROP INDEX IF EXISTS idx_commands_input_text;
 CREATE INDEX IF NOT EXISTS idx_ttylogs_session_id ON ttylogs(session_id);
 CREATE INDEX IF NOT EXISTS idx_ttylogs_path_session ON ttylogs(ttylog_path, session_id);
 """
