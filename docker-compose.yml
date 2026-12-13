@@ -56,7 +56,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    mem_limit: 256m
+    # The kernel's page cache for the database counts against this limit: at 256m every
+    # full-history query re-read the SQLite file from disk.
+    mem_limit: 768m
     cpus: "2"
     environment:
       - COWRIE_JSON_PATH=/cowrie-var/log/cowrie/cowrie.json
