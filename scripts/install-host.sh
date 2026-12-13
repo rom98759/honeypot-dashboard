@@ -89,14 +89,15 @@ QUEUE_DIR="$ROOT/opt/honeypot/fban-queue"
 # Must match the dashboard image user (Dockerfile: useradd --uid 1000).
 DASHBOARD_UID=1000
 
-CORE_SCRIPTS=(fail2ban-export.sh sshd-auth-export.sh docker-user-firewall.sh geoip-update.sh honeypot-ban.sh honeypot-never-ban.sh cowrie-downloads-perms.py)
+CORE_SCRIPTS=(fail2ban-export.sh sshd-auth-export.sh docker-user-firewall.sh geoip-update.sh honeypot-ban.sh honeypot-never-ban.sh cowrie-downloads-perms.py cowrie-retention.sh)
 CORE_UNITS=(
   fail2ban-export.service fail2ban-export.timer
   sshd-auth-export.service sshd-auth-export.timer
   docker-user-firewall.service docker-user-firewall.timer
   geoip-update.service geoip-update.timer
+  cowrie-retention.service cowrie-retention.timer
 )
-CORE_ENABLE=(fail2ban-export.timer sshd-auth-export.timer docker-user-firewall.service docker-user-firewall.timer geoip-update.timer)
+CORE_ENABLE=(fail2ban-export.timer sshd-auth-export.timer docker-user-firewall.service docker-user-firewall.timer geoip-update.timer cowrie-retention.timer)
 # Generated from scripts/*.tmpl: they name the Docker volume's real path.
 PERMS_UNITS=(cowrie-downloads-perms.service cowrie-downloads-perms.path)
 PERMS_ENABLE=(cowrie-downloads-perms.path)

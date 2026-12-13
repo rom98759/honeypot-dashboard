@@ -1,0 +1,10 @@
+[Unit]
+Description=Compress and expire old Cowrie logs, ttylogs and captured files
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cowrie-retention.sh
+# Bulk gzip and deletes must not compete with the services on the host.
+Nice=19
+IOSchedulingClass=idle

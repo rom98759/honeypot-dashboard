@@ -136,6 +136,9 @@ install -m 600 .env.example .env
 | `FBAN_ENABLED` | non | `0` | `1` = installe le worker qui permet au dashboard de bannir/débannir (voir étape 8). |
 | `MAXMIND_ACCOUNT_ID` | non | vide | Identifiant de compte MaxMind (étape 2). |
 | `MAXMIND_LICENSE_KEY` | non | vide | Clé de licence MaxMind (étape 2). |
+| `COWRIE_LOG_KEEP_DAYS` | non | `90` | Les logs Cowrie archivés (`cowrie.json.<date>`) sont compressés après un jour et supprimés après ce nombre de jours. Leur contenu est déjà dans la base du dashboard. `0` = tout garder. |
+| `COWRIE_TTY_KEEP_DAYS` | non | `180` | Les replays qu'aucune session n'a utilisés depuis ce nombre de jours sont supprimés (la session et ses stats restent). `0` = tout garder. |
+| `COWRIE_DOWNLOADS_KEEP_DAYS` | non | `180` | Idem pour les fichiers capturés par Cowrie (page Fichiers). `0` = tout garder. |
 
 ### `.env` (conteneurs, lu par `docker compose`)
 
@@ -199,11 +202,12 @@ La détection de sshd lit les ports de `ListenAddress` (prioritaires sur `Port`)
 Ce qu'il installe (tout est idempotent, relançable à tout moment) :
 
 - `/usr/local/sbin/` : `fail2ban-export.sh`, `sshd-auth-export.sh`, `docker-user-firewall.sh`,
-  `geoip-update.sh`, `cowrie-downloads-perms.py` (+ `fban-queue-worker.sh` si `FBAN_ENABLED=1`).
+  `geoip-update.sh`, `cowrie-downloads-perms.py`, `cowrie-retention.sh` (+ `fban-queue-worker.sh` si `FBAN_ENABLED=1`).
 - Unités systemd activées : `fail2ban-export.timer` (chaque minute), `sshd-auth-export.timer`
   (toutes les 5 min), `docker-user-firewall.service` + `.timer` (au boot, à chaque redémarrage de Docker,
   toutes les 10 min), `geoip-update.timer` (mensuel ; premier téléchargement immédiat si la clé est
-  renseignée), `fban-queue-worker.path` (si activé), `cowrie-downloads-perms.path` (voir plus bas).
+  renseignée), `cowrie-retention.timer` (quotidien : compresse et purge les vieilles données Cowrie, voir
+  les clés `*_KEEP_DAYS`), `fban-queue-worker.path` (si activé), `cowrie-downloads-perms.path` (voir plus bas).
 - `/etc/logrotate.d/honeypot-export`, `/var/log/honeypot-export/` (root:adm 750),
   `/etc/honeypot/never-ban` (créé vide, jamais écrasé).
 - `/etc/fail2ban/jail.d/honeypot.local` (+ `action.d/honeypot-block.conf`, `filter.d/honeypot-*.conf`,
@@ -299,7 +303,7 @@ docker compose exec -T dashboard python -c "import urllib.request; print(urllib.
 iptables -S DOCKER-USER | grep "honeypot: no egress"
 
 # Les timers sont planifiés
-systemctl list-timers | grep -E 'fail2ban-export|sshd-auth-export|docker-user-firewall|geoip-update'
+systemctl list-timers | grep -E 'fail2ban-export|sshd-auth-export|docker-user-firewall|geoip-update|cowrie-retention'
 ```
 
 Ta session de test doit apparaître dans la page Sessions en quelques secondes. La source fail2ban peut
