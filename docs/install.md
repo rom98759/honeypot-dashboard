@@ -135,6 +135,9 @@ install -m 600 .env.example .env
 | `FBAN_ENABLED` | no | `0` | `1` = install the worker that lets the dashboard ban/unban (see step 8). |
 | `MAXMIND_ACCOUNT_ID` | no | empty | MaxMind account ID (step 2). |
 | `MAXMIND_LICENSE_KEY` | no | empty | MaxMind license key (step 2). |
+| `COWRIE_LOG_KEEP_DAYS` | no | `90` | Rotated Cowrie logs (`cowrie.json.<date>`) are gzipped after a day and deleted after this many days. Their content is already in the dashboard's database. `0` = keep forever. |
+| `COWRIE_TTY_KEEP_DAYS` | no | `180` | Session replays no session has used for this many days are deleted (the session and its stats stay). `0` = keep forever. |
+| `COWRIE_DOWNLOADS_KEEP_DAYS` | no | `180` | Same for files captured by Cowrie (Files page). `0` = keep forever. |
 
 ### `.env` (containers, read by `docker compose`)
 
@@ -196,10 +199,11 @@ and `ssh.socket` when socket activation is on (Ubuntu 22.10+).
 What it installs (all idempotent, re-run it any time):
 
 - `/usr/local/sbin/`: `fail2ban-export.sh`, `sshd-auth-export.sh`, `docker-user-firewall.sh`,
-  `geoip-update.sh`, `cowrie-downloads-perms.py` (+ `fban-queue-worker.sh` if `FBAN_ENABLED=1`).
+  `geoip-update.sh`, `cowrie-downloads-perms.py`, `cowrie-retention.sh` (+ `fban-queue-worker.sh` if `FBAN_ENABLED=1`).
 - systemd units, enabled: `fail2ban-export.timer` (every minute), `sshd-auth-export.timer`
   (every 5 min), `docker-user-firewall.service` + `.timer` (at boot, at every Docker restart, every
   10 min), `geoip-update.timer` (monthly; first download right away if the key is set),
+  `cowrie-retention.timer` (daily: compresses and expires old Cowrie data, see the `*_KEEP_DAYS` keys),
   `fban-queue-worker.path` (if enabled), `cowrie-downloads-perms.path` (see below).
 - `/etc/logrotate.d/honeypot-export`, `/var/log/honeypot-export/` (root:adm 750),
   `/etc/honeypot/never-ban` (created empty, never overwritten).
@@ -294,7 +298,7 @@ docker compose exec -T dashboard python -c "import urllib.request; print(urllib.
 iptables -S DOCKER-USER | grep "honeypot: no egress"
 
 # Timers are scheduled
-systemctl list-timers | grep -E 'fail2ban-export|sshd-auth-export|docker-user-firewall|geoip-update'
+systemctl list-timers | grep -E 'fail2ban-export|sshd-auth-export|docker-user-firewall|geoip-update|cowrie-retention'
 ```
 
 Your test session should appear on the Sessions page within a few seconds. The fail2ban source

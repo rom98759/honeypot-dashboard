@@ -115,6 +115,8 @@ def test_install_is_idempotent(tmp_path):
         "etc/fail2ban/action.d/honeypot-block.conf",
         "etc/fail2ban/filter.d/honeypot-cowrie.conf",
         "usr/local/sbin/honeypot-ban.sh",
+        "usr/local/sbin/cowrie-retention.sh",
+        "etc/systemd/system/cowrie-retention.timer",
     ]:
         assert rel in first, rel
     assert "port = 50022" in (root / "etc/fail2ban/jail.d/honeypot.local").read_text()
