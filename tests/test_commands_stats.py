@@ -120,3 +120,25 @@ def test_period_query_drives_from_sessions_index(tmp_path):
     )
     assert plan.startswith("SEARCH s USING INDEX idx_sessions_connect_time")
     assert "idx_commands_session_id" in plan
+
+
+def test_total_survives_a_page_past_the_end(tmp_path):
+    db = connect(tmp_path / "db.sqlite3")
+    now = _iso(datetime.now(UTC))
+    _seed_session_with_commands(db, "s1", now, [("whoami", now), ("ls", now), ("id", now)])
+    db.commit()
+
+    assert get_commands_stats(db, "all", "", limit=2, offset=2)["total"] == 3
+    past = get_commands_stats(db, "all", "", limit=2, offset=10)
+    assert past == {"items": [], "total": 3}
+
+
+def test_full_text_index_is_dropped_from_existing_databases(tmp_path):
+    db = connect(tmp_path / "db.sqlite3")
+    db.execute("CREATE INDEX idx_commands_input_text ON commands(input_text)")
+    db.commit()
+    db.close()
+
+    db = connect(tmp_path / "db.sqlite3")
+    names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert "idx_commands_input_text" not in names
