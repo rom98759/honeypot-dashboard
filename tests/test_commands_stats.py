@@ -142,3 +142,41 @@ def test_full_text_index_is_dropped_from_existing_databases(tmp_path):
     db = connect(tmp_path / "db.sqlite3")
     names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert "idx_commands_input_text" not in names
+
+
+def test_ties_are_ordered_by_text_across_pages(tmp_path):
+    db = connect(tmp_path / "db.sqlite3")
+    now = _iso(datetime.now(UTC))
+    # "top" twice, then four commands seen once: the page boundary falls inside the tie.
+    _seed_session_with_commands(
+        db, "s1", now, [("top", now), ("top", now), ("d", now), ("b", now), ("c", now), ("a", now)]
+    )
+    db.commit()
+
+    first = get_commands_stats(db, "all", "", limit=3, offset=0)
+    second = get_commands_stats(db, "all", "", limit=3, offset=3)
+    assert [i["input_text"] for i in first["items"]] == ["top", "a", "b"]
+    assert [i["input_text"] for i in second["items"]] == ["c", "d"]
+    assert first["total"] == second["total"] == 5
+
+
+def test_existing_database_gets_command_hashes(tmp_path):
+    import sqlite3
+
+    from app.db import command_hash
+
+    path = tmp_path / "db.sqlite3"
+    raw = sqlite3.connect(path)
+    raw.execute(
+        "CREATE TABLE commands (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, "
+        "timestamp TEXT NOT NULL, input_text TEXT NOT NULL)"
+    )
+    raw.execute("INSERT INTO commands (session_id, timestamp, input_text) VALUES ('s1', 't', 'whoami')")
+    raw.commit()
+    raw.close()
+
+    db = connect(path)
+    db.execute("INSERT INTO commands (session_id, timestamp, input_text) VALUES ('s2', 't', 'whoami')")
+    hashes = [r[0] for r in db.execute("SELECT input_hash FROM commands ORDER BY id")]
+    assert hashes == [command_hash("whoami"), command_hash("whoami")]
+    assert command_hash("whoami") != command_hash("whoami ")
