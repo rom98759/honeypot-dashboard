@@ -62,6 +62,9 @@ services:
       - COWRIE_JSON_PATH=/cowrie-var/log/cowrie/cowrie.json
       - COWRIE_VAR_PATH=/cowrie-var
       - DASHBOARD_DB_PATH=/data/dashboard.sqlite3
+      # SQLite spills big sorts (commands page) to temp files; /tmp is a tmpfs counted in
+      # mem_limit, so a full-history GROUP BY there got the dashboard OOM-killed.
+      - SQLITE_TMPDIR=/data
       - FAIL2BAN_LOG_PATH=/var/log/honeypot-export/fail2ban.log
       - SSHD_AUTH_LOG_PATH=/var/log/honeypot-export/sshd-auth.log
       - GEOIP_DB_PATH=/geoip/GeoLite2-City.mmdb
