@@ -14,6 +14,36 @@ def commands_from(sessions_first: bool) -> str:
     return "commands c JOIN sessions s ON s.session_id = c.session_id"
 
 
+def rank_commands(
+    db: sqlite3.Connection, source: str, where: str, params: list, limit: int, offset: int
+) -> tuple[list[dict], int]:
+    """Commands of `source` (commands_from) ranked by count, ties by text, and the distinct total.
+
+    Groups on input_hash, so the full texts are never sorted: only rows that can still reach the
+    requested page (count at least the page's last count) fetch their text for the tie-break.
+    """
+    rows = db.execute(
+        "WITH g AS MATERIALIZED ("
+        "SELECT c.input_hash AS h, COUNT(*) AS n, MAX(c.timestamp) AS last_seen, MIN(c.id) AS any_id "
+        f"FROM {source} WHERE 1=1" + where + " GROUP BY c.input_hash"
+        "), cut AS (SELECT n FROM g ORDER BY n DESC LIMIT 1 OFFSET ?) "
+        "SELECT (SELECT input_text FROM commands WHERE id = g.any_id) AS input_text, n, last_seen, "
+        "(SELECT COUNT(*) FROM g) AS total "
+        "FROM g WHERE n >= COALESCE((SELECT n FROM cut), 0) "
+        "ORDER BY n DESC, input_text ASC LIMIT ? OFFSET ?",
+        [*params, limit + offset - 1, limit, offset],
+    ).fetchall()
+    if rows:
+        total = rows[0]["total"]
+    else:
+        # Past the last page no row carries the total.
+        total = db.execute(
+            f"SELECT COUNT(DISTINCT c.input_hash) AS n FROM {source} WHERE 1=1" + where, params
+        ).fetchone()["n"]
+    items = [{"input_text": r["input_text"], "n": r["n"], "last_seen": r["last_seen"]} for r in rows]
+    return items, total
+
+
 def get_commands_stats(
     db: sqlite3.Connection,
     period: str,
@@ -39,27 +69,5 @@ def get_commands_stats(
     where = (" AND " + " AND ".join(where_clauses)) if where_clauses else ""
     source = commands_from(sessions_first=cutoff is not None or bool(session_filter[0]))
 
-    # One grouping pass gives both the page and the distinct total: a separate
-    # COUNT(DISTINCT) sorted every command a second time.
-    rows = db.execute(
-        "SELECT input_text, n, last_seen, COUNT(*) OVER () AS total FROM ("
-        "SELECT c.input_text, COUNT(*) AS n, MAX(c.timestamp) AS last_seen "
-        f"FROM {source} "
-        "WHERE 1=1" + where + " "
-        "GROUP BY c.input_text"
-        ") ORDER BY n DESC, input_text ASC LIMIT ? OFFSET ?",
-        [*params, limit, offset],
-    ).fetchall()
-    if rows:
-        total = rows[0]["total"]
-    else:
-        # Past the last page the window has no row to carry the total.
-        total = db.execute(
-            f"SELECT COUNT(DISTINCT c.input_text) AS n FROM {source} WHERE 1=1" + where,
-            params,
-        ).fetchone()["n"]
-
-    return {
-        "items": [{"input_text": r["input_text"], "n": r["n"], "last_seen": r["last_seen"]} for r in rows],
-        "total": total,
-    }
+    items, total = rank_commands(db, source, where, params, limit, offset)
+    return {"items": items, "total": total}

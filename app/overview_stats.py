@@ -2,7 +2,7 @@ import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
-from app.commands_stats import commands_from
+from app.commands_stats import commands_from, rank_commands
 from app.correlation import currently_banned_query
 from app.periods import bucket_expr, period_cutoff, period_delta
 from app.proxied_ip import PROXIED_SOURCE_IP
@@ -137,12 +137,8 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
             ).fetchall()
         ]
 
-    top_commands = db.execute(
-        f"SELECT c.input_text, COUNT(*) AS n FROM {commands_from(sessions_first=bool(where))} "
-        "WHERE 1=1" + where + " "
-        "GROUP BY c.input_text ORDER BY n DESC, c.input_text LIMIT 10",
-        params,
-    ).fetchall()
+    ranked, _ = rank_commands(db, commands_from(sessions_first=bool(where)), where, params, 10, 0)
+    top_commands = [{"input_text": r["input_text"], "n": r["n"]} for r in ranked]
 
     # Denominator for the commands list: a share of the top 10 alone would overstate every row.
     total_commands = db.execute(
@@ -193,7 +189,7 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
         "top_credentials": [dict(r) for r in top_credentials],
         "top_usernames": top_values("login_username"),
         "top_passwords": top_values("login_password"),
-        "top_commands": [dict(r) for r in top_commands],
+        "top_commands": top_commands,
         "total_commands": total_commands,
         "duration_distribution": duration_distribution,
         "bans_timeline": [{"bucket": r["bucket"], "n": r["n"]} for r in bans_timeline],

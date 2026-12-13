@@ -1,4 +1,5 @@
 import functools
+import hashlib
 import ipaddress
 import sqlite3
 from pathlib import Path
@@ -21,7 +22,9 @@ CREATE TABLE IF NOT EXISTS commands (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions(session_id),
     timestamp TEXT NOT NULL,
-    input_text TEXT NOT NULL
+    input_text TEXT NOT NULL,
+    -- command_hash(input_text), set by a trigger: grouping on it never sorts the text
+    input_hash INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS ttylogs (
@@ -143,8 +146,10 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
     conn.create_function("ip_in_network", 2, _ip_in_network, deterministic=True)
+    conn.create_function("command_hash", 1, command_hash, deterministic=True)
     conn.executescript(SCHEMA)
     _migrate_geo_cache_coordinates(conn)
+    _migrate_commands_input_hash(conn)
     conn.commit()
     return conn
 
@@ -160,6 +165,27 @@ def _ip_in_network(ip: str | None, network: str) -> int:
         return int(ipaddress.ip_address(ip) in _network(network))
     except (TypeError, ValueError):
         return 0
+
+
+def command_hash(text: str | None) -> int | None:
+    """64-bit key for a command text. Grouping ~1M commands by their full text sorted hundreds
+    of MB of multi-KB payloads; a collision would merge two commands in the tops, odds ~1e-8."""
+    if text is None:
+        return None
+    return int.from_bytes(hashlib.blake2b(text.encode(), digest_size=8).digest(), "big", signed=True)
+
+
+def _migrate_commands_input_hash(conn: sqlite3.Connection) -> None:
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(commands)").fetchall()}
+    if "input_hash" not in columns:
+        conn.execute("ALTER TABLE commands ADD COLUMN input_hash INTEGER")
+        conn.execute("UPDATE commands SET input_hash = command_hash(input_text)")
+    # A trigger rather than the ingester: every insert path (and test fixture) gets the hash.
+    conn.execute(
+        "CREATE TRIGGER IF NOT EXISTS commands_input_hash AFTER INSERT ON commands "
+        "WHEN NEW.input_hash IS NULL BEGIN "
+        "UPDATE commands SET input_hash = command_hash(NEW.input_text) WHERE id = NEW.id; END"
+    )
 
 
 def _migrate_geo_cache_coordinates(conn: sqlite3.Connection) -> None:
