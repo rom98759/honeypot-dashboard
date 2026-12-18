@@ -32,12 +32,20 @@ def _filter_clause(filters: dict | None) -> tuple[str, list]:
     return sql, params
 
 
-def _totals(db: sqlite3.Connection, where: str, params: list) -> dict:
+def _sessions_source(cutoff: str | None) -> str:
+    """FROM clause for the sessions-only queries (alias s).
+
+    With a period, the planner would rather walk a covering index that matches the GROUP BY
+    (e.g. idx_sessions_user_pass) over the whole history than the few rows of the period."""
+    return "sessions s INDEXED BY idx_sessions_connect_time" if cutoff else "sessions s"
+
+
+def _totals(db: sqlite3.Connection, src: str, where: str, params: list) -> dict:
     row = db.execute(
         "SELECT COUNT(*) AS total, COUNT(DISTINCT src_ip) AS unique_ips, "
         "SUM(CASE WHEN login_username IS NOT NULL THEN 1 ELSE 0 END) AS login_attempts, "
         "AVG(duration_ms) AS avg_duration_ms "
-        "FROM sessions s WHERE 1=1" + where,
+        f"FROM {src} WHERE 1=1" + where,
         params,
     ).fetchone()
     return {
@@ -53,8 +61,9 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
     filter_where, filter_params = _filter_clause(filters)
     where = (" AND s.connect_time >= ?" if cutoff else "") + filter_where
     params = ([cutoff] if cutoff else []) + filter_params
+    src = _sessions_source(cutoff)
 
-    totals = _totals(db, where, params)
+    totals = _totals(db, src, where, params)
 
     previous = None
     if cutoff:
@@ -64,6 +73,7 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
         previous = _totals(
             db,
+            src,
             " AND s.connect_time >= ? AND s.connect_time < ?" + filter_where,
             [prev_start, cutoff] + filter_params,
         )
@@ -85,20 +95,23 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
         ).fetchone()["t"]
     )
 
+    # Aggregate per IP first, then look up the geo rows: joining first did one lookup per session.
     top_offenders = db.execute(
-        "SELECT s.src_ip, COUNT(*) AS n, MAX(s.connect_time) AS last_seen, g.country, g.country_code "
-        "FROM sessions s LEFT JOIN geo_cache g ON g.ip = s.src_ip "
-        "WHERE s.src_ip != ?" + where + " "
-        "GROUP BY s.src_ip ORDER BY n DESC LIMIT 10",
+        "SELECT a.src_ip, a.n, a.last_seen, g.country, g.country_code FROM ("
+        "SELECT s.src_ip, COUNT(*) AS n, MAX(s.connect_time) AS last_seen "
+        f"FROM {src} WHERE s.src_ip != ?" + where + " "
+        "GROUP BY s.src_ip ORDER BY n DESC LIMIT 10"
+        ") a LEFT JOIN geo_cache g ON g.ip = a.src_ip ORDER BY a.n DESC",
         [PROXIED_SOURCE_IP or "", *params],
     ).fetchall()
 
     countries = [
         dict(r)
         for r in db.execute(
-            "SELECT g.country, g.country_code, COUNT(*) AS n FROM sessions s "
-            "JOIN geo_cache g ON g.ip = s.src_ip "
-            "WHERE g.country IS NOT NULL" + where + " "
+            "SELECT g.country, g.country_code, SUM(a.n) AS n FROM ("
+            f"SELECT s.src_ip, COUNT(*) AS n FROM {src} WHERE 1=1" + where + " GROUP BY s.src_ip"
+            ") a JOIN geo_cache g ON g.ip = a.src_ip "
+            "WHERE g.country IS NOT NULL "
             "GROUP BY g.country, g.country_code ORDER BY n DESC, g.country",
             params,
         ).fetchall()
@@ -108,19 +121,19 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
     timeline = db.execute(
         f"SELECT {bucket} AS bucket, COUNT(*) AS n, "
         "SUM(CASE WHEN login_username IS NOT NULL THEN 1 ELSE 0 END) AS logins "
-        "FROM sessions s WHERE 1=1" + where + " "
+        f"FROM {src} WHERE 1=1" + where + " "
         "GROUP BY bucket ORDER BY bucket",
         params,
     ).fetchall()
 
     protocol_split = db.execute(
-        "SELECT COALESCE(protocol, 'ssh') AS protocol, COUNT(*) AS n FROM sessions s WHERE 1=1"
+        f"SELECT COALESCE(protocol, 'ssh') AS protocol, COUNT(*) AS n FROM {src} WHERE 1=1"
         + where + " GROUP BY COALESCE(protocol, 'ssh') ORDER BY n DESC",
         params,
     ).fetchall()
 
     top_credentials = db.execute(
-        "SELECT login_username, login_password, COUNT(*) AS n FROM sessions s "
+        f"SELECT login_username, login_password, COUNT(*) AS n FROM {src} "
         "WHERE login_username IS NOT NULL" + where + " "
         "GROUP BY login_username, login_password ORDER BY n DESC LIMIT 10",
         params,
@@ -130,7 +143,7 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
         return [
             {"value": r["value"], "n": r["n"]}
             for r in db.execute(
-                f"SELECT {column} AS value, COUNT(*) AS n FROM sessions s "
+                f"SELECT {column} AS value, COUNT(*) AS n FROM {src} "
                 f"WHERE {column} IS NOT NULL" + where + " "
                 "GROUP BY value ORDER BY n DESC, value LIMIT 10",
                 params,
@@ -156,7 +169,7 @@ def get_overview_stats(db: sqlite3.Connection, period: str, filters: dict | None
         "    ELSE '>30min' "
         "  END AS bucket, "
         "  COUNT(*) AS n "
-        "FROM sessions s WHERE duration_ms IS NOT NULL" + where + " "
+        f"FROM {src} WHERE duration_ms IS NOT NULL" + where + " "
         "GROUP BY bucket",
         params,
     ).fetchall()

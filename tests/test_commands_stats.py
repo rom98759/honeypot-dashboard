@@ -180,3 +180,15 @@ def test_existing_database_gets_command_hashes(tmp_path):
     hashes = [r[0] for r in db.execute("SELECT input_hash FROM commands ORDER BY id")]
     assert hashes == [command_hash("whoami"), command_hash("whoami")]
     assert command_hash("whoami") != command_hash("whoami ")
+
+
+def test_existing_database_swaps_in_covering_indexes(tmp_path):
+    db = connect(tmp_path / "db.sqlite3")
+    db.execute("CREATE INDEX idx_sessions_src_ip ON sessions(src_ip)")
+    db.commit()
+    db.close()
+
+    db = connect(tmp_path / "db.sqlite3")
+    names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert "idx_sessions_src_ip" not in names
+    assert {"idx_sessions_ip_time", "idx_sessions_user_pass", "idx_sessions_pass", "idx_commands_hash_ts"} <= names
