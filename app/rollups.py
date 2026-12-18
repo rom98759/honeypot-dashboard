@@ -194,3 +194,10 @@ def rollup_window(db: sqlite3.Connection, start: str | None, end: str | None = N
         live_sql="(" + " OR ".join(live) + ")" if live else "0",
         live_params=live_params,
     )
+
+
+def live_sessions_from(win: Window) -> str:
+    """FROM ... WHERE clause for the live part of `win` (alias s; params: win.live_params)."""
+    if win.live_sql == "0":
+        return "FROM sessions s WHERE 0"
+    return f"FROM sessions s INDEXED BY idx_sessions_connect_time WHERE {win.live_sql}"
