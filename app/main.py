@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,11 +18,13 @@ from app.fingerprint_stats import ensure_fingerprint_stats
 from app.geoip import GeoLookup
 from app.ingester import CowrieIngester
 from app.ip_enrichment import AbuseIpDbClient, AsnLookup, IpEnrichment
+from app.rollups import refresh_rollups
 from app.routers import campaigns, commands, config, correlation, files, health, ip, overview, sessions, settings
 from app.session_files import backfill_session_files
 from app.ttl_cache import TtlCache
 
 POLL_INTERVAL_SECONDS = 5
+ROLLUP_INTERVAL_SECONDS = 600
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
@@ -154,10 +157,15 @@ def _backfill_ip_enrichment(db) -> None:
 
 
 async def _poll_loop(app: FastAPI) -> None:
+    next_rollup = 0.0
     while True:
         app.state.cowrie_ingester.tick()
         app.state.fail2ban_ingester.tick()
         app.state.sshd_auth_ingester.tick()
+        if time.monotonic() >= next_rollup:
+            # Picks up the day change shortly after midnight UTC, and old days a backlog touched.
+            refresh_rollups(app.state.db)
+            next_rollup = time.monotonic() + ROLLUP_INTERVAL_SECONDS
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
