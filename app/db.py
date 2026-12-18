@@ -4,6 +4,8 @@ import ipaddress
 import sqlite3
 from pathlib import Path
 
+from app.rollups import ROLLUP_SCHEMA
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY,
@@ -153,6 +155,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.create_function("ip_in_network", 2, _ip_in_network, deterministic=True)
     conn.create_function("command_hash", 1, command_hash, deterministic=True)
     conn.executescript(SCHEMA)
+    conn.executescript(ROLLUP_SCHEMA)
     _migrate_geo_cache_coordinates(conn)
     _migrate_commands_input_hash(conn)
     conn.commit()
