@@ -4,14 +4,16 @@ from app.periods import period_cutoff
 
 
 def commands_from(sessions_first: bool) -> str:
-    """FROM clause joining commands to sessions (aliases c and s).
+    """FROM clause for commands (alias c), joined to sessions (alias s) when sessions filter them.
 
-    When the sessions side is selective (a period cutoff or a filter), CROSS JOIN pins the order
-    so the scan starts from idx_sessions_connect_time instead of reading every command.
+    With a period cutoff or a filter, CROSS JOIN pins the order so the scan starts from
+    idx_sessions_connect_time. Without either, the join only dropped the few commands whose
+    session line never arrived, at the cost of one sessions lookup per command: commands alone
+    are grouped straight from idx_commands_hash_ts.
     """
     if sessions_first:
         return "sessions s CROSS JOIN commands c ON c.session_id = s.session_id"
-    return "commands c JOIN sessions s ON s.session_id = c.session_id"
+    return "commands c"
 
 
 def rank_commands(

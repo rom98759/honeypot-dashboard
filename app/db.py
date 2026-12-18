@@ -126,7 +126,12 @@ CREATE TABLE IF NOT EXISTS backfills (
 );
 
 CREATE INDEX IF NOT EXISTS idx_session_files_shasum ON session_files(shasum);
-CREATE INDEX IF NOT EXISTS idx_sessions_src_ip ON sessions(src_ip);
+-- Covering indexes: the overview's full-history tops read them in order instead of sorting
+-- every session. (src_ip, connect_time) supersedes the former src_ip-only index.
+DROP INDEX IF EXISTS idx_sessions_src_ip;
+CREATE INDEX IF NOT EXISTS idx_sessions_ip_time ON sessions(src_ip, connect_time);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_pass ON sessions(login_username, login_password);
+CREATE INDEX IF NOT EXISTS idx_sessions_pass ON sessions(login_password);
 CREATE INDEX IF NOT EXISTS idx_sessions_connect_time ON sessions(connect_time);
 CREATE INDEX IF NOT EXISTS idx_fail2ban_events_ip_timestamp ON fail2ban_events(ip, timestamp);
 CREATE INDEX IF NOT EXISTS idx_fail2ban_events_timestamp ON fail2ban_events(timestamp);
@@ -180,6 +185,7 @@ def _migrate_commands_input_hash(conn: sqlite3.Connection) -> None:
     if "input_hash" not in columns:
         conn.execute("ALTER TABLE commands ADD COLUMN input_hash INTEGER")
         conn.execute("UPDATE commands SET input_hash = command_hash(input_text)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_commands_hash_ts ON commands(input_hash, timestamp)")
     # A trigger rather than the ingester: every insert path (and test fixture) gets the hash.
     conn.execute(
         "CREATE TRIGGER IF NOT EXISTS commands_input_hash AFTER INSERT ON commands "
